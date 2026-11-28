@@ -286,7 +286,9 @@ mod tests {
         assert!(clean.entries.is_empty());
 
         let server_path = root.join("src/server.ts");
-        let lf = fs::read_to_string(&server_path).unwrap();
+        let lf = fs::read_to_string(&server_path)
+            .unwrap()
+            .replace("\r\n", "\n");
         fs::write(&server_path, lf.replace('\n', "\r\n")).unwrap();
 
         let crlf_diff = project_diff(&root, &[]).unwrap();
