@@ -8,7 +8,7 @@ members = [
 [workspace.package]
 version = "0.2.1"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "MIT"
 authors = ["Captain Code"]
 repository = "https://github.com/captaincode-tech/scafflare"
@@ -26,13 +26,13 @@ console = "0.16"
 dialoguer = "0.11"
 dirs = "5.0"
 include_dir = "0.7"
-minijinja = { version = "2.1", features = ["builtins"] }
+minijinja = { version = "3.0", features = ["builtins"] }
 predicates = "3.1"
 semver = { version = "1.0", features = ["serde"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_yaml = "0.9"
-sha2 = "0.10"
+sha2 = "0.11"
 tempfile = "3.10"
 thiserror = "2.0"
 walkdir = "2.5"

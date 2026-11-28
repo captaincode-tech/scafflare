@@ -214,7 +214,7 @@ fn rollback(root: &Path, applied: &[AppliedChange]) -> Result<()> {
 pub fn sha256_hex(contents: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(contents);
-    format!("{:x}", hasher.finalize())
+    crate::blobs::hex_encode(&hasher.finalize())
 }
 
 fn unique_id() -> String {

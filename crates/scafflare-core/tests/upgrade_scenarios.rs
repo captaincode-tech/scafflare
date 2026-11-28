@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use scafflare_core::blobs::{content_hash, list_blobs, read_blob};
+use scafflare_core::blobs::{content_hash, hex_encode, list_blobs, read_blob};
 use scafflare_core::error::ScafflareError;
 use scafflare_core::plan::ChangeKind;
 use scafflare_core::registry::FilesystemRegistry;
@@ -279,7 +279,7 @@ fn tree_hash(root: &Path) -> String {
         hasher.update(path.as_bytes());
         hasher.update(&bytes);
     }
-    format!("{:x}", hasher.finalize())
+    hex_encode(&hasher.finalize())
 }
 
 fn collect(root: &Path, directory: &Path, out: &mut Vec<(String, Vec<u8>)>) {

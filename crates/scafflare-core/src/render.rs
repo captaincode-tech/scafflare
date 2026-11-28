@@ -78,11 +78,34 @@ pub fn render_resolution(
     Ok(files)
 }
 
+fn to_minijinja(value: &Value) -> minijinja::Value {
+    match value {
+        Value::Null => minijinja::Value::from(()),
+        Value::Bool(flag) => minijinja::Value::from(*flag),
+        Value::Number(number) => {
+            if let Some(int) = number.as_i64() {
+                minijinja::Value::from(int)
+            } else if let Some(uint) = number.as_u64() {
+                minijinja::Value::from(uint)
+            } else {
+                minijinja::Value::from(number.as_f64().unwrap_or_default())
+            }
+        }
+        Value::String(text) => minijinja::Value::from(text.as_str()),
+        Value::Array(items) => {
+            minijinja::Value::from(items.iter().map(to_minijinja).collect::<Vec<_>>())
+        }
+        Value::Object(map) => {
+            minijinja::Value::from_pairs(map.iter().map(|(k, v)| (k.as_str(), to_minijinja(v))))
+        }
+    }
+}
+
 fn render_template(recipe: &str, source: &str, template: &str, context: &Value) -> Result<String> {
     let mut environment = Environment::new();
     environment.set_undefined_behavior(UndefinedBehavior::Strict);
     environment
-        .render_str(template, context)
+        .render_str(template, to_minijinja(context))
         .map_err(|error| ScafflareError::Render {
             recipe: recipe.to_owned(),
             file: source.to_owned(),
@@ -98,5 +121,25 @@ mod tests {
     fn strict_renderer_reports_missing_variable() {
         let result = render_template("test", "file", "{{ missing }}", &Value::Null);
         assert!(matches!(result, Err(ScafflareError::Render { .. })));
+    }
+
+    #[test]
+    fn renders_all_json_value_types_with_minijinja_3() {
+        let ctx = serde_json::json!({
+            "name": "scafflare",
+            "count": 3,
+            "ratio": 1.5,
+            "enabled": true,
+            "tags": ["rust", "cli"],
+            "nested": { "ok": "yes" }
+        });
+        let rendered = render_template(
+            "test",
+            "file",
+            "{{ name }}-{{ count }}-{{ ratio }}-{{ enabled }}-{{ tags|join(',') }}-{{ nested.ok }}",
+            &ctx,
+        )
+        .unwrap();
+        assert_eq!(rendered, "scafflare-3-1.5-True-rust,cli-yes");
     }
 }

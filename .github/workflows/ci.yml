@@ -50,11 +50,11 @@ jobs:
           if-no-files-found: error
 
   msrv:
-    name: MSRV (Rust 1.85)
+    name: MSRV (Rust 1.88)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.85
+      - uses: dtolnay/rust-toolchain@1.88
       - name: Build and test on the minimum supported Rust version
         run: cargo test --workspace --locked
 

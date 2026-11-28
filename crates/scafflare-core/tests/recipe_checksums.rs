@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use scafflare_core::blobs::{content_hash, normalize_eol};
+use scafflare_core::blobs::{content_hash, hex_encode, normalize_eol};
 use scafflare_core::registry::{FilesystemRegistry, RecipeRegistry};
 use sha2::{Digest, Sha256};
 
@@ -44,7 +44,7 @@ fn recipe_digest(recipe_dir: &Path) -> String {
         hasher.update(content_hash(&bytes).as_bytes());
         hasher.update([0]);
     }
-    format!("{:x}", hasher.finalize())
+    hex_encode(&hasher.finalize())
 }
 
 fn current() -> BTreeMap<String, (String, String)> {

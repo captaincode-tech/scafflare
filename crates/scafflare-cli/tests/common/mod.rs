@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use assert_cmd::Command;
+use scafflare_core::blobs::hex_encode;
 use sha2::{Digest, Sha256};
 
 pub fn scafflare() -> Command {
@@ -109,7 +110,10 @@ pub fn tree_listing(root: &Path) -> String {
             continue;
         }
         let contents = normalized(&fs::read(entry.path()).unwrap());
-        lines.push(format!("{relative} {:x}", Sha256::digest(&contents)));
+        lines.push(format!(
+            "{relative} {}",
+            hex_encode(&Sha256::digest(&contents))
+        ));
     }
     lines.sort();
     lines.join("\n") + "\n"
@@ -126,5 +130,5 @@ pub fn full_tree_hash(root: &Path) -> String {
             hasher.update(fs::read(entry.path()).unwrap());
         }
     }
-    format!("{:x}", hasher.finalize())
+    hex_encode(&hasher.finalize())
 }

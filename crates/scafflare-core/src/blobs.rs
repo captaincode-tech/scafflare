@@ -4,6 +4,7 @@
 //! tooling such as tsc, Vitest, and Biome never mistakes them for sources.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -28,9 +29,18 @@ pub fn normalize_eol(bytes: &[u8]) -> Vec<u8> {
     output
 }
 
+/// Encode raw bytes as lowercase hexadecimal.
+pub fn hex_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
 /// Hash of the end-of-line normalized content. Used for both `sha256` and `base`.
 pub fn content_hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(normalize_eol(bytes)))
+    hex_encode(&Sha256::digest(normalize_eol(bytes)))
 }
 
 pub fn is_valid_hash(value: &str) -> bool {

@@ -4,6 +4,11 @@ All notable changes to Scafflare are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Upgraded `minijinja` to `3.x` (with direct `serde_json::Value` conversion in `render.rs`), `sha2` to `0.11` (with shared `blobs::hex_encode`), `thiserror` to `2.0`, `clap` to `4.6.7`, and `serde_json` to `1.0.154`.
+- Minimum supported Rust version is now `1.88` (required by `sha2 0.11` / Rust 2024 edition dependencies); CI `msrv` job and `README.md` updated accordingly, and `dependabot.yml` ignores `dtolnay/rust-toolchain` updates on the MSRV pin.
+
 ## [0.2.1] - 2026-11-28
 
 ### Added
