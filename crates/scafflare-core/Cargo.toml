@@ -15,7 +15,7 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
-diffy = "0.4.2"
+diffy = "0.5.2"
 include_dir.workspace = true
 minijinja.workspace = true
 semver.workspace = true
