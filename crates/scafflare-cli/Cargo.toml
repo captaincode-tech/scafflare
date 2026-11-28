@@ -20,12 +20,13 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+clap_complete.workspace = true
 console.workspace = true
 dialoguer.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
-scafflare-core = { path = "../scafflare-core", version = "0.2.0" }
+scafflare-core = { path = "../scafflare-core", version = "0.2.1" }
 
 [dev-dependencies]
 assert_cmd.workspace = true

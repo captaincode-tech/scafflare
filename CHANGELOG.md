@@ -4,6 +4,21 @@ All notable changes to Scafflare are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-28
+
+### Added
+
+- `scafflare diff [paths...]`: inspects local modifications on managed files relative to `.scafflare/base/`, printing unified diffs with CRLF-safe comparison, path/directory filtering, `--exit-code`, and `--json`.
+- `scafflare info <recipe>`: displays a recipe's version, registry source (`bundled` or `filesystem`), dependencies, conflicts, variables, prompts, file specs, and validation commands in human or `--json` form.
+- `scafflare completions <shell>`: generates shell completion scripts for `bash`, `zsh`, `fish`, `powershell`, and `elvish`.
+- `--dry-run` and `--diff` flags on `scafflare init` and `scafflare add`, matching `scafflare upgrade` semantics and leaving the filesystem untouched in dry-run mode.
+- `--verbose` (`-v`) on `scafflare list` to show recipe versions and wizard entrypoints, plus additive `version` field in `scafflare --json list`.
+
+### Changed
+
+- Extracted shared unified diff and preview-application helpers across `scafflare-core` and `scafflare-cli` so `init`, `add`, and `upgrade` behave consistently.
+- Extended `RecipeRegistry` and `CompositeRegistry` with `source_of` to accurately track whether each recipe comes from a `--recipe-root` override or the bundled registry.
+
 ## [0.2.0] - 2026-10-27
 
 ### Added

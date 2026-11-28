@@ -158,17 +158,24 @@ pub(crate) fn parse_json(path: &Path, bytes: &[u8]) -> Result<Value> {
 /// Unified diff of a planned write against the file currently on disk.
 /// Returns `None` for binary content or when nothing differs.
 pub fn unified_diff(root: &Path, change: &PlannedChange) -> Option<String> {
-    let new = std::str::from_utf8(change.contents.as_ref()?).ok()?;
-    let old_bytes = std::fs::read(root.join(&change.path)).unwrap_or_default();
-    let old = std::str::from_utf8(&old_bytes).ok()?;
-    if old == new {
+    let new = change.contents.as_ref()?;
+    let old = std::fs::read(root.join(&change.path)).unwrap_or_default();
+    unified_diff_bytes(&change.path, &old, new)
+}
+
+/// Unified diff between two byte slices for `path`.
+/// Returns `None` when either side is non-UTF-8 or when both sides match.
+pub fn unified_diff_bytes(path: &Path, old: &[u8], new: &[u8]) -> Option<String> {
+    let old_text = std::str::from_utf8(old).ok()?;
+    let new_text = std::str::from_utf8(new).ok()?;
+    if old_text == new_text {
         return None;
     }
-    let name = change.path.to_string_lossy().replace('\\', "/");
+    let name = path.to_string_lossy().replace('\\', "/");
     let mut options = diffy::DiffOptions::new();
     options.set_original_filename(format!("a/{name}"));
     options.set_modified_filename(format!("b/{name}"));
-    Some(options.create_patch(old, new).to_string())
+    Some(options.create_patch(old_text, new_text).to_string())
 }
 
 pub fn deep_merge(left: Value, right: Value) -> Value {
@@ -280,5 +287,40 @@ mod tests {
     fn invalid_json_fragment_is_a_conflict_not_a_panic() {
         let result = render_tree(&[rendered("a", "p.json", FileStrategy::MergeJson, "{nope")]);
         assert!(matches!(result, Err(ScafflareError::FileConflict { .. })));
+    }
+
+    #[test]
+    fn unified_diff_bytes_handles_equal_modified_binary_and_windows_paths() {
+        let path = Path::new("src\\server.ts");
+        assert!(unified_diff_bytes(path, b"same\n", b"same\n").is_none());
+        assert!(unified_diff_bytes(path, &[0xff, 0xfe], b"text\n").is_none());
+        assert!(unified_diff_bytes(path, b"text\n", &[0xff, 0xfe]).is_none());
+
+        let patch = unified_diff_bytes(path, b"line1\n", b"line1\nline2\n").unwrap();
+        assert!(patch.contains("--- a/src/server.ts"));
+        assert!(patch.contains("+++ b/src/server.ts"));
+        assert!(patch.contains("+line2"));
+
+        let created = unified_diff_bytes(Path::new("new.txt"), b"", b"hello\n").unwrap();
+        assert!(created.contains("+hello"));
+    }
+
+    mod properties {
+        use proptest::prelude::*;
+
+        use super::super::*;
+
+        proptest! {
+            #[test]
+            fn identical_bytes_never_produce_a_diff(bytes in proptest::collection::vec(any::<u8>(), 0..128)) {
+                prop_assert!(unified_diff_bytes(Path::new("file.txt"), &bytes, &bytes).is_none());
+            }
+
+            #[test]
+            fn arbitrary_utf8_never_panics(a in ".{0,100}", b in ".{0,100}") {
+                let diff = unified_diff_bytes(Path::new("dir/file.txt"), a.as_bytes(), b.as_bytes());
+                prop_assert_eq!(a == b, diff.is_none());
+            }
+        }
     }
 }

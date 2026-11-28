@@ -56,13 +56,18 @@ npm run dev
 
 | ‏دستور | ‏کاربرد |
 |---|---|
-| ‏`scafflare init <project-name>` | ‏ایجاد پروژه با wizard یا flagهای non-interactive |
-| ‏`scafflare add <recipe...>` | ‏افزودن Recipe به پروژهٔ مدیریت‌شده |
+| ‏`scafflare init <project-name>` | ‏ایجاد پروژه با wizard یا flagهای non-interactive (با پشتیبانی از `--dry-run` و `--diff`) |
+| ‏`scafflare add <recipe...>` | ‏افزودن Recipe به پروژهٔ مدیریت‌شده (با پشتیبانی از `--dry-run` و `--diff`) |
 | ‏`scafflare remove <recipe>` | ‏حذف ایمن Recipe و فایل‌های exclusively-owned و بدون تغییر کاربر |
-| ‏`scafflare list` | ‏نمایش Recipeهای bundle شده |
+| ‏`scafflare upgrade` | ‏ارتقای Recipeهای نصب‌شده با merge سه‌طرفه و حفظ تغییرات کاربر |
+| ‏`scafflare status` | ‏نمایش Recipeهای قدیمی، فایل‌های تغییرکرده و conflictهای حل‌نشده |
+| ‏`scafflare diff [paths...]` | ‏نمایش diff تغییرات محلی نسبت به `.scafflare/base/` (با `--exit-code` و `--json`) |
+| ‏`scafflare info <recipe>` | ‏نمایش جزئیات، متغیرها، promptها، وابستگی‌ها و فایل‌های هر Recipe |
+| ‏`scafflare list` | ‏نمایش Recipeهای موجود (`--verbose` برای نسخه و entrypoint) |
 | ‏`scafflare doctor` | ‏بررسی Node/npm و lockfile پروژه |
 | ‏`scafflare validate` | ‏بررسی lockfile و نسخهٔ Recipeهای نصب‌شده |
 | ‏`scafflare recipe validate <path>` | ‏اعتبارسنجی recipe.yaml و templateهای مرجع |
+| ‏`scafflare completions <shell>` | ‏تولید اسکریپت تکمیل خودکار برای شل‌های `bash`، `zsh`، `fish`، `powershell` و `elvish` |
 
 ‏گزینه‌های global `--json` و `--quiet` برای CI و automation موجود هستند. خروجی `--json` فقط به stdout نوشته می‌شود. `--run-commands` commandهای validation در فرم آرایه‌ای YAML را بعد از commit اجرا می‌کند؛ commandهای shell-like هرگز اجرا نمی‌شوند.
 

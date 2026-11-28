@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod blobs;
+pub mod diff;
 pub mod error;
 pub mod merge;
 pub mod plan;
@@ -21,12 +22,13 @@ use serde::Serialize;
 use serde_json::Value;
 
 use blobs::content_hash;
+pub use diff::{project_diff, DiffKind, DiffSummary, FileDiff, ProjectDiff};
 use error::{Result, ScafflareError};
 use plan::FilePlan;
-use recipe::LoadedRecipe;
+use recipe::{CapabilityProbe, FileSpec, LoadedRecipe, Prompt};
 use reconcile::{reconcile, unresolved_conflicts, Mode, ReconcileInput};
 pub use reconcile::{Conflict, ConflictKind, ConflictMode, Outcome, OutcomeKind};
-use registry::RecipeRegistry;
+use registry::{RecipeRegistry, RegistrySource};
 use render::{build_context, render_resolution};
 use resolver::{Resolution, Resolver};
 use state::{load_state, InstalledRecipe, ProjectState};
@@ -407,6 +409,52 @@ pub fn project_status<R: RecipeRegistry>(root: &Path, registry: &R) -> Result<Pr
         modified,
         missing,
         legacy_files,
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RecipeInfo {
+    pub name: String,
+    pub version: Version,
+    pub description: String,
+    pub source: RegistrySource,
+    pub wizard_entrypoint: bool,
+    pub depends_on: Vec<String>,
+    pub compatible_with: Vec<String>,
+    pub conflicts: Vec<String>,
+    pub required_capabilities: Vec<String>,
+    pub capability_probes: Vec<CapabilityProbe>,
+    pub variables: BTreeMap<String, Value>,
+    pub prompts: Vec<Prompt>,
+    pub files: Vec<FileSpec>,
+    pub validation_commands: Vec<String>,
+    pub post_generation_instructions: Vec<String>,
+}
+
+/// Inspect a recipe's metadata, inputs, dependencies, and file specs without mutating disk.
+pub fn recipe_info<R: RecipeRegistry>(registry: &R, name: &str) -> Result<RecipeInfo> {
+    let source = registry.source_of(name)?;
+    let doc = registry.get(name)?.document;
+    Ok(RecipeInfo {
+        name: doc.metadata.name,
+        version: doc.metadata.version,
+        description: doc.metadata.description,
+        source,
+        wizard_entrypoint: doc.metadata.wizard_entrypoint,
+        depends_on: doc.depends_on,
+        compatible_with: doc.compatible_with,
+        conflicts: doc.conflicts,
+        required_capabilities: doc.required_capabilities,
+        capability_probes: doc.metadata.capability_probes,
+        variables: doc.variables,
+        prompts: doc.prompts,
+        files: doc.files,
+        validation_commands: doc
+            .validation_commands
+            .iter()
+            .map(|cmd| cmd.display())
+            .collect(),
+        post_generation_instructions: doc.post_generation_instructions,
     })
 }
 

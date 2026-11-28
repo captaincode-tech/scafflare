@@ -4,12 +4,15 @@ use std::path::{Path, PathBuf};
 
 use include_dir::{include_dir, Dir};
 
+use serde::Serialize;
+
 use crate::error::{Result, ScafflareError};
 use crate::recipe::{LoadedRecipe, RecipeDocument};
 
 static OFFICIAL_RECIPES: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../recipes/official");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RegistrySource {
     Bundled,
     Filesystem,
@@ -19,6 +22,9 @@ pub trait RecipeRegistry {
     fn list(&self) -> Result<Vec<String>>;
     fn get(&self, name: &str) -> Result<LoadedRecipe>;
     fn source(&self) -> RegistrySource;
+    fn source_of(&self, name: &str) -> Result<RegistrySource> {
+        self.get(name).map(|_| self.source())
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -164,6 +170,15 @@ impl RecipeRegistry for CompositeRegistry {
             RegistrySource::Filesystem
         }
     }
+
+    fn source_of(&self, name: &str) -> Result<RegistrySource> {
+        for registry in &self.local {
+            if registry.get(name).is_ok() {
+                return Ok(RegistrySource::Filesystem);
+            }
+        }
+        self.bundled.get(name).map(|_| RegistrySource::Bundled)
+    }
 }
 
 fn load_embedded_recipe(directory: &Dir<'_>, recipe_name: &str) -> Result<LoadedRecipe> {
@@ -219,4 +234,32 @@ fn collect_embedded_files(
 pub fn recipe_root_from_path(path: &Path) -> Option<&Path> {
     path.parent()
         .filter(|parent| parent.join("recipe.yaml").is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn composite_registry_reports_per_recipe_source() {
+        let temporary = tempfile::tempdir().unwrap();
+        let override_dir = temporary.path().join("express");
+        fs::create_dir_all(&override_dir).unwrap();
+        fs::write(
+            override_dir.join("recipe.yaml"),
+            "schema_version: 1\nmetadata:\n  name: express\n  version: 0.9.0\n  description: custom express\n",
+        )
+        .unwrap();
+
+        let registry = CompositeRegistry::new(vec![temporary.path().to_path_buf()]);
+        assert_eq!(
+            registry.source_of("express").unwrap(),
+            RegistrySource::Filesystem
+        );
+        assert_eq!(registry.source_of("hono").unwrap(), RegistrySource::Bundled);
+        assert!(matches!(
+            registry.source_of("does-not-exist"),
+            Err(ScafflareError::RecipeNotFound(_))
+        ));
+    }
 }

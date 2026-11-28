@@ -29,7 +29,7 @@ cargo build --release
 
 ### Release binaries
 
-Versioned Linux, macOS, and Windows archives will be attached to GitHub Releases after a maintainer pushes a verified version tag such as `v0.2.0`. Each archive is accompanied by the `SHA256SUMS` checksum manifest. No release has been published yet.
+Versioned Linux, macOS, and Windows archives are attached to [GitHub Releases](https://github.com/captaincode-tech/scafflare/releases) whenever a maintainer pushes a verified version tag such as `v0.2.1`. Each archive is accompanied by the `SHA256SUMS.txt` checksum manifest.
 
 ## Quick start
 
@@ -64,15 +64,18 @@ For the interactive wizard, run `scafflare init todo-api`. Scafflare displays a 
 
 | Command | Purpose |
 |---|---|
-| `scafflare init <project-name>` | Create a project with the wizard or non-interactive flags. |
-| `scafflare add <recipe...>` | Add recipes to a managed project. |
+| `scafflare init <project-name>` | Create a project with the wizard or non-interactive flags (supports `--dry-run`, `--diff`). |
+| `scafflare add <recipe...>` | Add recipes to a managed project (supports `--dry-run`, `--diff`). |
 | `scafflare remove <recipe>` | Safely remove a recipe and exclusively owned, unmodified files. |
 | `scafflare upgrade` | Bring installed recipes to the bundled versions with a three-way merge that keeps your edits. |
 | `scafflare status` | Show outdated recipes, modified files, and unresolved conflicts. |
-| `scafflare list` | List bundled recipes. |
+| `scafflare diff [paths...]` | Show unified diffs of local edits against `.scafflare/base/` (`--exit-code`, `--json`). |
+| `scafflare info <recipe>` | Inspect metadata, variables, prompts, dependencies, and files for a recipe. |
+| `scafflare list` | List available recipes (`--verbose` for versions and entrypoints). |
 | `scafflare doctor` | Check Node.js, npm, and the project lockfile. |
 | `scafflare validate` | Validate the lockfile and versions of installed recipes. |
 | `scafflare recipe validate <path>` | Validate a `recipe.yaml` and its referenced templates. |
+| `scafflare completions <shell>` | Generate shell completion scripts (`bash`, `zsh`, `fish`, `powershell`, `elvish`). |
 
 Global `--json` and `--quiet` options support CI and automation. `--json` writes only machine-readable output to stdout. `--run-commands` runs array-form YAML validation commands after a successful commit; shell-like string commands are never executed.
 

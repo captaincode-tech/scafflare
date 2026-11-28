@@ -2,17 +2,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap_complete::{generate, Shell};
 use console::style;
 use dialoguer::{theme::ColorfulTheme, Confirm, Input, Select};
 use scafflare_core::plan::{ChangeKind, FilePlan};
 use scafflare_core::recipe::{evaluate_condition, Prompt, PromptKind, RecipeDocument};
-use scafflare_core::registry::{CompositeRegistry, RecipeRegistry};
+use scafflare_core::registry::{CompositeRegistry, RecipeRegistry, RegistrySource};
 use scafflare_core::state::load_state;
 use scafflare_core::{
-    commit, preview_add_with, preview_init, preview_remove, preview_upgrade, project_status,
-    run_safe_validation_commands, validation_commands, Conflict, ConflictMode, FileState,
-    GenerationPreview, GenerationRequest, RecipeState, UpgradeOptions,
+    commit, preview_add_with, preview_init, preview_remove, preview_upgrade, project_diff,
+    project_status, recipe_info, run_safe_validation_commands, validation_commands, Conflict,
+    ConflictMode, DiffKind, FileState, GenerationPreview, GenerationRequest, RecipeState,
+    UpgradeOptions,
 };
 use serde_json::Value;
 
@@ -41,13 +43,19 @@ enum Commands {
     Upgrade(UpgradeArgs),
     /// Show outdated recipes, modified files, and unresolved conflicts.
     Status(StatusArgs),
-    List,
+    /// Show unified diffs of local edits against `.scafflare/base/`.
+    Diff(DiffArgs),
+    /// Inspect recipe metadata, inputs, dependencies, and managed files.
+    Info(InfoArgs),
+    List(ListArgs),
     Doctor(PathArgs),
     Validate(PathArgs),
     Recipe {
         #[command(subcommand)]
         command: RecipeCommands,
     },
+    /// Generate shell completion scripts.
+    Completions(CompletionsArgs),
 }
 #[derive(Debug, Subcommand)]
 enum RecipeCommands {
@@ -64,6 +72,12 @@ struct InitArgs {
     recipe: Vec<String>,
     #[arg(long = "set", value_name = "KEY=VALUE")]
     set: Vec<String>,
+    /// Show what would be created without writing anything.
+    #[arg(long)]
+    dry_run: bool,
+    /// Print a unified diff of every file that would be written.
+    #[arg(long)]
+    diff: bool,
     #[arg(long, short = 'y')]
     yes: bool,
     #[arg(long)]
@@ -116,11 +130,46 @@ struct StatusArgs {
 }
 
 #[derive(Debug, Args)]
+struct DiffArgs {
+    /// Optional managed file or directory paths to inspect.
+    paths: Vec<PathBuf>,
+    #[arg(long, default_value = ".")]
+    directory: PathBuf,
+    /// Exit with status 2 when local differences or missing/conflicted files exist.
+    #[arg(long)]
+    exit_code: bool,
+}
+
+#[derive(Debug, Args)]
+struct InfoArgs {
+    recipe: String,
+}
+
+#[derive(Debug, Args)]
+struct ListArgs {
+    /// Show recipe versions and wizard entrypoints.
+    #[arg(long, short = 'v')]
+    verbose: bool,
+}
+
+#[derive(Debug, Args)]
+struct CompletionsArgs {
+    #[arg(value_enum)]
+    shell: Shell,
+}
+
+#[derive(Debug, Args)]
 struct ModifyArgs {
     #[arg(required=true, num_args=1..)]
     recipes: Vec<String>,
     #[arg(long, default_value = ".")]
     directory: PathBuf,
+    /// Show what would change without writing anything.
+    #[arg(long)]
+    dry_run: bool,
+    /// Print a unified diff of every file that would be written.
+    #[arg(long)]
+    diff: bool,
     #[arg(long, short = 'y')]
     yes: bool,
     #[arg(long)]
@@ -160,20 +209,23 @@ fn main() -> ExitCode {
         }
     }
 }
-/// Exit status: 0 success, 1 error, 2 conflicts (or `status --exit-code` findings).
+/// Exit status: 0 success, 1 error, 2 conflicts (or `status --exit-code` / `diff --exit-code` findings).
 fn execute(cli: &Cli) -> anyhow::Result<u8> {
     match &cli.command {
         Commands::Init(a) => init(cli, a),
         Commands::Add(a) => add(cli, a),
         Commands::Upgrade(a) => upgrade(cli, a),
         Commands::Status(a) => status(cli, a),
+        Commands::Diff(a) => diff(cli, a),
+        Commands::Info(a) => info(cli, a).map(|()| 0),
         Commands::Remove(a) => remove(cli, a).map(|()| 0),
-        Commands::List => list(cli).map(|()| 0),
+        Commands::List(a) => list(cli, a).map(|()| 0),
         Commands::Doctor(a) => doctor(cli, a).map(|()| 0),
         Commands::Validate(a) => validate(cli, a).map(|()| 0),
         Commands::Recipe {
             command: RecipeCommands::Validate { path },
         } => validate_recipe(path).map(|()| 0),
+        Commands::Completions(a) => completions(a).map(|()| 0),
     }
 }
 fn registry(cli: &Cli) -> CompositeRegistry {
@@ -193,7 +245,17 @@ fn init(cli: &Cli, args: &InitArgs) -> anyhow::Result<u8> {
     };
     let root = args.directory.join(&args.project_name);
     let preview = preview_init(&root, &registry, request)?;
-    apply_preview(cli, &root, preview, args.yes, args.run_commands)
+    apply_preview(
+        cli,
+        &root,
+        preview,
+        ApplyOptions {
+            dry_run: args.dry_run,
+            diff: args.diff,
+            yes: args.yes,
+            run_commands: args.run_commands,
+        },
+    )
 }
 fn add(cli: &Cli, args: &ModifyArgs) -> anyhow::Result<u8> {
     let registry = registry(cli);
@@ -204,7 +266,17 @@ fn add(cli: &Cli, args: &ModifyArgs) -> anyhow::Result<u8> {
         capabilities(&registry)?,
         args.conflicts.into(),
     )?;
-    apply_preview(cli, &args.directory, preview, args.yes, args.run_commands)
+    apply_preview(
+        cli,
+        &args.directory,
+        preview,
+        ApplyOptions {
+            dry_run: args.dry_run,
+            diff: args.diff,
+            yes: args.yes,
+            run_commands: args.run_commands,
+        },
+    )
 }
 fn remove(cli: &Cli, args: &RemoveArgs) -> anyhow::Result<()> {
     let registry = registry(cli);
@@ -228,18 +300,44 @@ fn remove(cli: &Cli, args: &RemoveArgs) -> anyhow::Result<()> {
     }
     Ok(())
 }
-fn list(cli: &Cli) -> anyhow::Result<()> {
+fn list(cli: &Cli, args: &ListArgs) -> anyhow::Result<()> {
     let r = registry(cli);
-    let entries:Vec<_>=r.list()?.into_iter().map(|name| { let d=r.get(&name).unwrap().document; serde_json::json!({"name":d.metadata.name,"description":d.metadata.description,"entrypoint":d.metadata.wizard_entrypoint})}).collect();
+    let entries: Vec<_> = r
+        .list()?
+        .into_iter()
+        .map(|name| {
+            let d = r.get(&name).unwrap().document;
+            serde_json::json!({
+                "name": d.metadata.name,
+                "version": d.metadata.version,
+                "description": d.metadata.description,
+                "entrypoint": d.metadata.wizard_entrypoint,
+            })
+        })
+        .collect();
     if cli.json {
         println!("{}", serde_json::to_string(&entries)?);
     } else {
         for value in entries {
-            println!(
-                "{}  {}",
-                style(value["name"].as_str().unwrap()).green(),
-                value["description"].as_str().unwrap()
-            );
+            let name = value["name"].as_str().unwrap();
+            let description = value["description"].as_str().unwrap();
+            if args.verbose {
+                let version = value["version"].as_str().unwrap();
+                let tag = if value["entrypoint"].as_bool().unwrap_or(false) {
+                    " [entrypoint]"
+                } else {
+                    ""
+                };
+                println!(
+                    "{} {}{}  {}",
+                    style(name).green(),
+                    style(format!("v{version}")).dim(),
+                    style(tag).cyan(),
+                    description
+                );
+            } else {
+                println!("{}  {}", style(name).green(), description);
+            }
         }
     }
     Ok(())
@@ -495,30 +593,69 @@ fn capabilities<R: RecipeRegistry>(r: &R) -> anyhow::Result<BTreeSet<String>> {
         })
         .collect())
 }
+struct ApplyOptions {
+    dry_run: bool,
+    diff: bool,
+    yes: bool,
+    run_commands: bool,
+}
+
+fn print_plan_diffs(cli: &Cli, root: &Path, plan: &FilePlan) {
+    if cli.json {
+        return;
+    }
+    for change in &plan.changes {
+        if !scafflare_core::blobs::is_blob_path(&change.path) {
+            if let Some(diff) = scafflare_core::plan::unified_diff(root, change) {
+                print!("{diff}");
+            }
+        }
+    }
+}
+
 fn apply_preview(
     cli: &Cli,
     root: &Path,
     preview: GenerationPreview,
-    yes: bool,
-    run: bool,
+    options: ApplyOptions,
 ) -> anyhow::Result<u8> {
     report_conflicts(cli, &preview.conflicts);
     let aborted = preview.has_conflicts() && !preview.plan.has_changes();
+    let envelope = |ok: bool| {
+        serde_json::json!({
+            "ok": ok,
+            "dry_run": options.dry_run,
+            "recipes": preview.resolution.names(),
+            "plan": preview.plan,
+            "outcomes": preview.outcomes,
+            "conflicts": preview.conflicts,
+        })
+    };
     if aborted {
         if cli.json {
-            println!(
-                "{}",
-                serde_json::json!({"ok":false,"conflicts":preview.conflicts,"outcomes":preview.outcomes})
-            );
+            println!("{}", envelope(false));
         }
         return Ok(2);
     }
+    if options.diff {
+        print_plan_diffs(cli, root, &preview.plan);
+    }
+    let code = if preview.has_conflicts() { 2 } else { 0 };
+    if options.dry_run {
+        if cli.json {
+            println!("{}", envelope(!preview.has_conflicts()));
+        } else if !cli.quiet {
+            show_plan(cli, &preview.plan);
+            println!("{} dry run: nothing was written", style("note").cyan());
+        }
+        return Ok(code);
+    }
     show_plan(cli, &preview.plan);
-    if !approve(cli, &preview.plan, yes)? {
+    if !approve(cli, &preview.plan, options.yes)? {
         return Ok(0);
     }
     commit(root, &preview.plan)?;
-    if run {
+    if options.run_commands {
         run_safe_validation_commands(&preview.resolution, root)?;
     } else if !cli.quiet && !cli.json {
         for (r, c) in validation_commands(&preview.resolution) {
@@ -526,10 +663,7 @@ fn apply_preview(
         }
     }
     if cli.json {
-        println!(
-            "{}",
-            serde_json::json!({"ok":true,"recipes":preview.resolution.names(),"plan":preview.plan,"outcomes":preview.outcomes,"conflicts":preview.conflicts})
-        );
+        println!("{}", envelope(!preview.has_conflicts()));
     } else if !cli.quiet {
         println!(
             "{} generated {}",
@@ -537,7 +671,7 @@ fn apply_preview(
             root.display()
         );
     }
-    Ok(if preview.has_conflicts() { 2 } else { 0 })
+    Ok(code)
 }
 
 fn report_conflicts(cli: &Cli, conflicts: &[Conflict]) {
@@ -596,14 +730,8 @@ fn upgrade(cli: &Cli, args: &UpgradeArgs) -> anyhow::Result<u8> {
         }
         return Ok(2);
     }
-    if args.diff && !cli.json {
-        for change in &preview.plan.changes {
-            if let Some(diff) = scafflare_core::plan::unified_diff(&args.directory, change) {
-                if !scafflare_core::blobs::is_blob_path(&change.path) {
-                    print!("{diff}");
-                }
-            }
-        }
+    if args.diff {
+        print_plan_diffs(cli, &args.directory, &preview.plan);
     }
     let code = if preview.has_conflicts() { 2 } else { 0 };
     if args.dry_run {
@@ -703,6 +831,161 @@ fn status(cli: &Cli, args: &StatusArgs) -> anyhow::Result<u8> {
     } else {
         0
     })
+}
+
+fn diff(cli: &Cli, args: &DiffArgs) -> anyhow::Result<u8> {
+    let diff = project_diff(&args.directory, &args.paths)?;
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "project_name": diff.project_name,
+                "has_differences": diff.has_differences(),
+                "summary": diff.summary,
+                "entries": diff.entries,
+            })
+        );
+    } else if !diff.has_differences() {
+        if !cli.quiet {
+            println!("{} no local changes", style("ok").green().bold());
+        }
+    } else {
+        for entry in &diff.entries {
+            if let Some(patch) = &entry.unified_diff {
+                print!("{patch}");
+                if !patch.ends_with('\n') {
+                    println!();
+                }
+            }
+            match entry.kind {
+                DiffKind::Modified => {}
+                DiffKind::Missing if entry.unified_diff.is_none() => {
+                    println!(
+                        "{} missing {}",
+                        style("missing").yellow().bold(),
+                        entry.path
+                    );
+                }
+                DiffKind::Missing => {
+                    println!(
+                        "{} managed file {} was deleted from disk",
+                        style("note:").cyan(),
+                        entry.path
+                    );
+                }
+                DiffKind::Binary => {
+                    println!(
+                        "{} binary file {} differs from merge base",
+                        style("binary").yellow().bold(),
+                        entry.path
+                    );
+                }
+                DiffKind::NoBase => {
+                    println!(
+                        "{} {} has no merge base; run `scafflare upgrade` to record it",
+                        style("note:").cyan(),
+                        entry.path
+                    );
+                }
+                DiffKind::Conflicted => {
+                    println!(
+                        "{} {} has unresolved conflicts",
+                        style("conflict").red().bold(),
+                        entry.path
+                    );
+                }
+            }
+        }
+    }
+    Ok(if args.exit_code && diff.has_differences() {
+        2
+    } else {
+        0
+    })
+}
+
+fn info(cli: &Cli, args: &InfoArgs) -> anyhow::Result<()> {
+    let r = registry(cli);
+    let info = recipe_info(&r, &args.recipe)?;
+    if cli.json {
+        println!("{}", serde_json::to_string(&info)?);
+        return Ok(());
+    }
+    let source = match info.source {
+        RegistrySource::Bundled => "bundled",
+        RegistrySource::Filesystem => "filesystem",
+    };
+    println!("{} {}", style(&info.name).green().bold(), info.version);
+    println!("source: {source}");
+    println!("description: {}", info.description);
+    if info.wizard_entrypoint {
+        println!("wizard_entrypoint: true");
+    }
+    if !info.depends_on.is_empty() {
+        println!("depends_on: {}", info.depends_on.join(", "));
+    }
+    if !info.compatible_with.is_empty() {
+        println!("compatible_with: {}", info.compatible_with.join(", "));
+    }
+    if !info.conflicts.is_empty() {
+        println!("conflicts: {}", info.conflicts.join(", "));
+    }
+    if !info.required_capabilities.is_empty() {
+        println!(
+            "required_capabilities: {}",
+            info.required_capabilities.join(", ")
+        );
+    }
+    if !info.variables.is_empty() {
+        println!("variables:");
+        for (key, value) in &info.variables {
+            println!("  {key} = {value}");
+        }
+    }
+    if !info.prompts.is_empty() {
+        println!("prompts:");
+        for prompt in &info.prompts {
+            let cond = prompt
+                .when
+                .as_deref()
+                .map(|w| format!(" (when: {w})"))
+                .unwrap_or_default();
+            println!(
+                "  {} [{:?}]{cond}: {}",
+                prompt.key, prompt.kind, prompt.message
+            );
+        }
+    }
+    if !info.files.is_empty() {
+        println!("files:");
+        for file in &info.files {
+            let cond = file
+                .when
+                .as_deref()
+                .map(|w| format!(" (when: {w})"))
+                .unwrap_or_default();
+            println!("  {} ({:?}){cond}", file.destination, file.strategy);
+        }
+    }
+    if !info.validation_commands.is_empty() {
+        println!("validation_commands:");
+        for cmd in &info.validation_commands {
+            println!("  {cmd}");
+        }
+    }
+    if !info.post_generation_instructions.is_empty() {
+        println!("post_generation_instructions:");
+        for note in &info.post_generation_instructions {
+            println!("  {note}");
+        }
+    }
+    Ok(())
+}
+
+fn completions(args: &CompletionsArgs) -> anyhow::Result<()> {
+    let mut cmd = Cli::command();
+    generate(args.shell, &mut cmd, "scafflare", &mut std::io::stdout());
+    Ok(())
 }
 
 fn show_plan(cli: &Cli, plan: &FilePlan) {
